@@ -1,0 +1,11 @@
+﻿node_modules
+.next
+coverage
+playwright-report
+test-results
+.env.local
+.env
+.vercel
+*.log
+npm-debug.log*
+.DS_Store

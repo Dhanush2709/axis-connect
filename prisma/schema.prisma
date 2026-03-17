@@ -1,0 +1,422 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum UserRole {
+  admin
+  customer
+  vendor
+  employee
+}
+
+enum ServiceType {
+  ZINC_PLATING
+  NICKEL_PLATING
+  CHROME_PLATING
+  COPPER_PLATING
+  POWDER_COATING
+  ANODIZING
+  PHOSPHATING
+  OTHER
+}
+
+enum JobStatus {
+  OPEN
+  QUOTED
+  CONFIRMED
+  IN_PROGRESS
+  DISPATCHED
+  DELIVERED
+  CANCELLED
+}
+
+enum QuoteStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+enum MaterialType {
+  MILD_STEEL
+  STAINLESS_STEEL
+  ALUMINUM
+  BRASS
+  COPPER
+  OTHER
+}
+
+enum UrgencyLevel {
+  STANDARD
+  URGENT
+  CRITICAL
+}
+
+enum BudgetType {
+  FIXED
+  OPEN_TO_QUOTES
+}
+
+enum DeliveryMode {
+  PICKUP
+  DELIVER_TO_VENDOR
+  DELIVER_TO_CUSTOMER
+}
+
+enum MatchStatus {
+  MATCHED
+  QUOTED
+  REJECTED
+}
+
+enum SubscriptionTier {
+  FREE
+  BASIC
+  PRO
+}
+
+enum TransactionStatus {
+  PENDING
+  PAID
+  REFUNDED
+  FAILED
+}
+
+enum SubscriptionStatus {
+  inactive
+  active
+  past_due
+  cancelled
+}
+
+enum NotificationType {
+  system
+  job
+  quote
+  billing
+}
+
+enum InternalRole {
+  OPS_MANAGER
+  SALES
+  SUPPORT
+}
+
+enum LeadStage {
+  PROSPECT
+  CONTACTED
+  DEMO_SCHEDULED
+  CONVERTED
+}
+
+enum DisputeStatus {
+  OPEN
+  INVESTIGATING
+  RESOLVED
+  CLOSED
+}
+
+model User {
+  id                  String               @id @default(cuid())
+  name                String
+  email               String               @unique
+  emailVerified       DateTime?
+  image               String?
+  passwordHash        String?
+  role                UserRole
+  isActive            Boolean              @default(true)
+  accounts            Account[]
+  sessions            Session[]
+  customerProfile     CustomerProfile?
+  vendorProfile       VendorProfile?
+  employeeProfile     EmployeeProfile?
+  jobs                Job[]                @relation("CustomerJobs")
+  quotes              Quote[]
+  jobVendorMatches    JobVendorMatch[]
+  platformTransactions PlatformTransaction[]
+  sentMessages        Message[]            @relation("MessageSender")
+  receivedMessages    Message[]            @relation("MessageReceiver")
+  notifications       Notification[]
+  subscriptions       Subscription[]
+  passwordResetTokens PasswordResetToken[]
+  auditLogs           AuditLog[]            @relation("AuditActor")
+  assignedJobs        Job[]                 @relation("AssignedEmployeeJobs")
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+}
+
+model CustomerProfile {
+  id            String   @id @default(cuid())
+  userId        String   @unique
+  companyName   String
+  industry      String
+  gstNumber     String
+  city          String
+  state         String
+  contactPerson String
+  phone         String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model VendorProfile {
+  id               String        @id @default(cuid())
+  userId           String        @unique
+  businessName     String
+  yearEstablished  Int
+  city             String
+  state            String
+  services         ServiceType[]
+  certFileUrl      String
+  approvalStatus   String        @default("pending")
+  isVerified       Boolean       @default(false)
+  subscriptionTier SubscriptionTier @default(FREE)
+  avgRating        Float         @default(4.2)
+  responseTimeHours Int          @default(12)
+  totalJobsCompleted Int         @default(0)
+  typicalTurnaroundDays Int      @default(7)
+  user             User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+}
+
+model EmployeeProfile {
+  id         String   @id @default(cuid())
+  userId     String   @unique
+  title      String?
+  department String?
+  internalRole InternalRole @default(OPS_MANAGER)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  leads      Lead[]
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model PasswordResetToken {
+  id        String   @id @default(cuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String?
+  action    String
+  entity    String
+  entityId  String?
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  actor User? @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([actorId, createdAt])
+  @@index([entity, createdAt])
+}
+
+model Job {
+  id          String    @id @default(cuid())
+  customerId  String
+  title       String
+  description String
+  serviceType ServiceType
+  material    MaterialType
+  quantity    Int
+  surfaceFinish String
+  specialNotes String?
+  specFileUrl  String?
+  deadline    DateTime
+  urgency     UrgencyLevel @default(STANDARD)
+  budgetType  BudgetType   @default(OPEN_TO_QUOTES)
+  budgetMin   Int?
+  budgetMax   Int?
+  deliveryCity  String
+  deliveryState String
+  deliveryMode  DeliveryMode
+  status      JobStatus @default(OPEN)
+  assignedEmployeeId String?
+  internalNotes String?
+  customer    User      @relation("CustomerJobs", fields: [customerId], references: [id], onDelete: Cascade)
+  assignedEmployee User? @relation("AssignedEmployeeJobs", fields: [assignedEmployeeId], references: [id], onDelete: SetNull)
+  quotes      Quote[]
+  vendorMatches JobVendorMatch[]
+  transaction PlatformTransaction?
+  messages    Message[]
+  disputes    Dispute[]
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+}
+
+model Quote {
+  id             String      @id @default(cuid())
+  jobId          String
+  vendorId       String
+  price          Int
+  turnaroundDays Int
+  notes          String?
+  status         QuoteStatus @default(PENDING)
+  job            Job         @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  vendor         User        @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  @@index([jobId, vendorId])
+}
+
+model JobVendorMatch {
+  id        String      @id @default(cuid())
+  jobId     String
+  vendorId  String
+  matchScore Int
+  status    MatchStatus @default(MATCHED)
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  job    Job  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  vendor User @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@unique([jobId, vendorId])
+  @@index([vendorId, status])
+}
+
+model PlatformTransaction {
+  id        String            @id @default(cuid())
+  jobId     String            @unique
+  vendorId  String
+  jobValue  Int
+  feeAmount Int
+  status    TransactionStatus @default(PENDING)
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  job    Job  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  vendor User @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId, status])
+}
+
+model Message {
+  id        String   @id @default(cuid())
+  jobId     String
+  senderId  String
+  receiverId String
+  content   String
+  isFiltered Boolean @default(false)
+  removedTypes String[]
+  isRead    Boolean  @default(false)
+  sender    User     @relation("MessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver  User     @relation("MessageReceiver", fields: [receiverId], references: [id], onDelete: Cascade)
+  job       Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@index([jobId, createdAt])
+  @@index([receiverId, isRead])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  type      NotificationType
+  title     String
+  body      String
+  link      String?
+  readAt    DateTime?
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime         @default(now())
+
+  @@index([userId, readAt, createdAt])
+}
+
+model PlatformConfig {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+model Lead {
+  id          String    @id @default(cuid())
+  employeeId  String
+  companyName String
+  contact     String
+  stage       LeadStage @default(PROSPECT)
+  notes       String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  employee EmployeeProfile @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, stage])
+}
+
+model Dispute {
+  id         String        @id @default(cuid())
+  jobId      String
+  raisedBy   String
+  reason     String
+  status     DisputeStatus @default(OPEN)
+  resolution String?
+  resolvedBy String?
+  resolvedAt DateTime?
+  createdAt  DateTime      @default(now())
+
+  job Job @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([jobId])
+}
+
+model Subscription {
+  id                String             @id @default(cuid())
+  userId            String
+  plan              String
+  status            SubscriptionStatus @default(inactive)
+  renewsAt          DateTime?
+  providerReference String?
+  user              User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
